@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-01
+
 First public release.
 
 ### Added
@@ -32,4 +34,5 @@ First public release.
 - `NginxVersion`, a pyinfra fact reading the installed version.
 - Support for Python 3.12 to 3.15, managing Debian hosts running systemd.
 
-[Unreleased]: https://github.com/techcode-io/pyinfra-nginx/commits/main
+[Unreleased]: https://github.com/techcode-io/pyinfra-nginx/compare/0.1.0...HEAD
+[0.1.0]: https://github.com/techcode-io/pyinfra-nginx/releases/tag/0.1.0
