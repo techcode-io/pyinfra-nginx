@@ -13,3 +13,4 @@ dist
 pyrightconfig.json
 pyinfra-debug.log
 .claude/settings.local.json
+reports

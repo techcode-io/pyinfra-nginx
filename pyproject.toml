@@ -1,26 +1,47 @@
 [project]
 name = "pyinfra-nginx"
-version = "0.1.0"
+version = "0.1.0.dev0"
 description = "Install and uninstall a high-performance, flexible nginx with pyinfra, with helpers to add/remove vhosts."
 authors = [
     { name = "Adrien Mannocci", email = "adrien.mannocci@gmail.com" }
 ]
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 readme = "README.md"
+keywords = [
+    "pyinfra",
+    "nginx",
+    "web-server",
+    "reverse-proxy",
+    "vhost",
+    "deploy",
+    "systemd",
+    "infrastructure-as-code",
+]
 classifiers = [
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: System Administrators",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
+    "Topic :: System :: Systems Administration",
+    "Typing :: Typed",
 ]
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.12"
 dependencies = [
     "pyinfra>=3", # MIT
 ]
 
 [project.urls]
 Repository = "https://github.com/techcode-io/pyinfra-nginx"
+Homepage = "https://github.com/techcode-io/pyinfra-nginx"
 Documentation = "https://github.com/techcode-io/pyinfra-nginx"
-Changelog = "https://github.com/techcode-io/pyinfra-nginx/CHANGELOG.md"
+Changelog = "https://github.com/techcode-io/pyinfra-nginx/blob/main/CHANGELOG.md"
 Tracker = "https://github.com/techcode-io/pyinfra-nginx/issues"
 
 [build-system]
@@ -31,6 +52,7 @@ build-backend = "uv_build"
 dev = [
     "poethepoet>=0.48.0", # MIT
     "pre-commit>=4.6.0", # MIT
+    "proclet>=0.1.2", # Apache-2.0
     "pytest>=9.1.1", # MIT
     "ruff>=0.15.21", # MIT
     "urllib3>=2.6.0", # MIT
@@ -54,3 +76,15 @@ sequence = [
 [tool.poe.tasks.test]
 help = "Run all tests."
 cmd = "pytest tests"
+
+[tool.poe.tasks.release]
+help = "Create a new pyinfra-nginx release."
+script = "scripts.release:run"
+
+[tool.poe.tasks."release:pre"]
+help = "Create a PR with changes for release."
+script = "scripts.release:pre"
+
+[tool.poe.tasks."release:post"]
+help = "Create a PR preparing the next iteration."
+script = "scripts.release:post"
