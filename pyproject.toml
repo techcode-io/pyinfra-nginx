@@ -1,6 +1,6 @@
 [project]
 name = "pyinfra-nginx"
-version = "0.1.0"
+version = "0.1.1.dev0"
 description = "Install and uninstall a high-performance, flexible nginx with pyinfra, with helpers to add/remove vhosts."
 authors = [
     { name = "Adrien Mannocci", email = "adrien.mannocci@gmail.com" }
