@@ -21,17 +21,20 @@ def direct_bind(
     """
     Create a callable that runs a command via subprocess.
 
+    The executable is resolved on each call, so binding a missing command is fine: calling it
+    raises FileNotFoundError.
+
     Args:
         cmd: command name to bind.
         **override_kwargs: keyword arguments to override in subprocess.run calls.
     Returns:
         A callable that runs the command with given arguments.
     """
-    exe = which(cmd)
-    if exe is None:
-        raise FileNotFoundError(f"{cmd} not found")
 
     def run(*args, **kwargs):
+        exe = which(cmd)
+        if exe is None:
+            raise FileNotFoundError(f"{cmd} not found")
         return subprocess.run(  # noqa: PLW1510 (check is always supplied via override_kwargs)
             [exe, *args],
             **{**kwargs, **override_kwargs},
@@ -40,11 +43,8 @@ def direct_bind(
     return run
 
 
-try:
-    podman = direct_bind("podman", capture_output=True, text=True, check=False)
-    podman_setup = direct_bind("podman", capture_output=True, check=True)
-except FileNotFoundError:
-    podman = podman_setup = None
+podman = direct_bind("podman", capture_output=True, text=True, check=False)
+podman_setup = direct_bind("podman", capture_output=True, check=True)
 
 pyinfra = direct_bind(
     "pyinfra", capture_output=True, text=True, timeout=300, check=False
@@ -53,15 +53,10 @@ pyinfra = direct_bind(
 
 @cache
 def _podman_available() -> bool:
-    if podman is None:
+    try:
+        return podman("info").returncode == 0
+    except FileNotFoundError:
         return False
-    return podman("info").returncode == 0
-
-
-pytestmark = pytest.mark.skipif(
-    not _podman_available(),
-    reason="podman is not installed or its machine/socket is not running",
-)
 
 
 def podman_exec(container: str, command: str) -> subprocess.CompletedProcess:
@@ -76,6 +71,11 @@ def run_pyinfra(container: str, script: str) -> subprocess.CompletedProcess:
 
 @pytest.fixture(scope="module")
 def systemd_container() -> Iterator[str]:
+    # A `pytestmark` in a conftest.py is ignored by pytest, so the skip lives in the fixture
+    # every e2e test depends on.
+    if not _podman_available():
+        pytest.skip("podman is not installed or its machine/socket is not running")
+
     podman_setup(
         "build",
         "-t",

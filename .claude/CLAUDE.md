@@ -21,7 +21,7 @@ Managed with `uv`; a `poethepoet` task runner wraps the common commands (`pyproj
 `[tool.poe.tasks]`):
 
 - `uv sync` — install/update the dev environment
-- `uv run poe lint` (or `uv run ruff check src`) — lint
+- `uv run poe lint` — lint (`ruff check src`) then type check the whole project (`ty check`)
 - `uv run poe fmt` — fix import order + format (`ruff check --select I --fix` then `ruff format`)
 - `uv run poe test` (or `uv run pytest tests`) — run the test suite
 - `uv run pytest tests/e2e/test_tasks.py::test_install_then_uninstall -v` — run a single e2e test
@@ -160,9 +160,10 @@ container can't exercise as cleanly.
   than guessing — there is no hardcoded fallback codename.
 - `tests/e2e/conftest.py`'s `systemd_container` fixture builds that image, starts a
   `--privileged --cgroupns=host` container with `/sys/fs/cgroup` mounted, polls
-  `systemctl is-system-running` until ready, and yields the container name; the whole module
-  auto-skips (with a clear reason) if `podman` isn't installed or its machine/socket isn't
-  reachable.
+  `systemctl is-system-running` until ready, and yields the container name; it calls
+  `pytest.skip` (so every e2e test skips, with a clear reason) if `podman` isn't installed or its
+  machine/socket isn't reachable. The skip must stay in the fixture: a `pytestmark` in a
+  `conftest.py` is silently ignored by pytest.
 - `tests/e2e/test_tasks.py` invokes the real `pyinfra` CLI (via `run_pyinfra()`, a subprocess
   helper) against `@podman/<container>` running the fixture scripts under `tests/fixtures/`
   (`tasks_install.py`, `tasks_uninstall.py`, `tasks_add_vhost.py`, `tasks_remove_vhost.py`), then
@@ -193,6 +194,16 @@ image once and run a scratch container by hand (`podman build`/`run` per `Contai
 <container> nginx -t` / `cat <file>` to inspect — skips the fixture's per-test image rebuild and
 full install→uninstall→add_vhost sequence. For pure Jinja logic/whitespace bugs, skip pyinfra
 entirely and render the `.j2` file directly: `uv run python -c "import jinja2; ..."`.
+
+## Type checking
+
+`ty` (via `uv run poe lint`, so also in CI's `lint` job) checks `src`, `tests` and `scripts`.
+Calling a deploy function positionally (`add_vhost("example", ...)`) needs
+`# ty: ignore[missing-argument]` on the call line and `# ty: ignore[invalid-argument-type]` on the
+first-argument line: pyinfra's `PyinfraCallable.__call__` types its `_sudo`, ... global arguments
+*before* `*args`, so type checkers bind the first positional argument to `_sudo: bool`. Don't
+"fix" it with `add_vhost(name=...)`/`remove_vhost(name=...)`: pyinfra's `@deploy` wrapper pops
+`name` from kwargs as its global operation-name argument, so that fails at runtime.
 
 ## CI and release
 
