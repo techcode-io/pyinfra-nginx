@@ -420,8 +420,11 @@ def install(
         commands=["rm -rf /etc/nginx/modules", "rm -f /etc/nginx/conf.d/default.conf"],
     )
 
-    add_vhost(
-        CATCH_ALL_VHOST_NAME,
+    # Positional on purpose: `name=` would be swallowed by pyinfra as the global operation-name
+    # argument. pyinfra's `PyinfraCallable` types its global args before `*args`, so type
+    # checkers wrongly bind a positional first argument to `_sudo`.
+    add_vhost(  # ty: ignore[missing-argument]
+        CATCH_ALL_VHOST_NAME,  # ty: ignore[invalid-argument-type]
         src=str(_TEMPLATES / "catch-all.conf.j2"),
         ssl_certificate=DEFAULT_CERT_PATH,
         ssl_certificate_key=DEFAULT_KEY_PATH,
