@@ -1,9 +1,27 @@
+import re
+import subprocess
+
 from pyinfra_nginx import DEFAULT_VERSION
 from tests.e2e.conftest import podman_exec, run_pyinfra
 
 
 def assert_podman_exec(container: str, command: str, expected: int = 0) -> None:
     assert podman_exec(container, command).returncode == expected
+
+
+def operation_changed(result: subprocess.CompletedProcess, name: str) -> bool:
+    """
+    Whether operation `name` changed anything on the host, read from the `--> Results:` table
+    pyinfra prints at the end of a run (on stderr, like all its output). A conditional operation
+    whose `_if` was false still prints its name (as "No Change"), so checking for the name alone
+    isn't enough; an operation never created (eg gated by a fact) has no row at all.
+    """
+    row = re.search(
+        rf"^\s+(?:.+ \| )?{re.escape(name)}\s+\S+\s+(?P<success>\S+)\s+\S+\s+\S+\s*$",
+        result.stderr,
+        re.MULTILINE,
+    )
+    return row is not None and row.group("success") != "-"
 
 
 def assert_nginx_version(container: str, version: str) -> None:
@@ -60,9 +78,11 @@ def test_install_then_uninstall(systemd_container: str) -> None:
     assert reinstall_result.returncode == 0, (
         reinstall_result.stdout + reinstall_result.stderr
     )
-    assert "Reload nginx after enabling vhost: catch-all" not in reinstall_result.stdout
+    assert not operation_changed(
+        reinstall_result, "Reload nginx after enabling vhost: catch-all"
+    )
     # The installed version already matches, so the NginxVersion fact gate skips the install.
-    assert "Install nginx server" not in reinstall_result.stdout
+    assert not operation_changed(reinstall_result, "Install nginx server")
 
     uninstall_result = run_pyinfra(systemd_container, "tasks_uninstall.py")
     assert uninstall_result.returncode == 0, (
@@ -111,7 +131,9 @@ def test_install_changes_version(systemd_container: str) -> None:
 
     upgrade_result = run_pyinfra(systemd_container, "tasks_install.py")
     assert upgrade_result.returncode == 0, upgrade_result.stdout + upgrade_result.stderr
-    assert "Install nginx server" in upgrade_result.stdout
+    assert operation_changed(upgrade_result, "Install nginx server"), (
+        upgrade_result.stderr
+    )
     assert_nginx_version(systemd_container, DEFAULT_VERSION)
     assert_podman_exec(systemd_container, "nginx -t")
     assert (
@@ -200,7 +222,9 @@ def test_add_vhost_then_remove_vhost(systemd_container: str) -> None:
     # Re-running add_vhost with identical args should not reload nginx a second time.
     reapply_result = run_pyinfra(systemd_container, "tasks_add_vhost.py")
     assert reapply_result.returncode == 0, reapply_result.stdout + reapply_result.stderr
-    assert "Reload nginx after enabling vhost: example" not in reapply_result.stdout
+    assert not operation_changed(
+        reapply_result, "Reload nginx after enabling vhost: example"
+    )
 
     remove_result = run_pyinfra(systemd_container, "tasks_remove_vhost.py")
     assert remove_result.returncode == 0, remove_result.stdout + remove_result.stderr
