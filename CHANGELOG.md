@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `install(version=...)` and `DEFAULT_VERSION` (`1.30.9`): the nginx version to install from the
+  `nginx.org` repository, held in place with an apt pin (`/etc/apt/preferences.d/nginx`) so a
+  plain `apt upgrade` doesn't drift it. Changing it upgrades or downgrades nginx and restarts the
+  service; the install is skipped when the `NginxVersion` fact already matches.
+- A Dependabot++ workflow bumping `DEFAULT_VERSION` to the latest `nginx.org` stable release
+  (`uv run poe project:upgrade`).
+
+### Changed
+
+- `install()` no longer tracks the latest `nginx.org` release: it installs `DEFAULT_VERSION`
+  unless a `version` is given.
+
 ## [0.1.0] - 2026-12-01
 
 First public release.

@@ -1,0 +1,47 @@
+name: Dependabot++
+
+on:
+  schedule:
+    # Run every Sunday at 22:00 UTC (same as Dependabot)
+    - cron: '0 22 * * 0'
+  workflow_dispatch: # Allow manual trigger
+
+permissions:
+  contents: write
+  id-token: write
+  pull-requests: write
+
+jobs:
+  project-upgrade:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup github actions bot
+        uses: techcode-io/github-actions/setup-github-bot@setup-github-bot/v1
+
+      - name: Install uv
+        uses: techcode-io/github-actions/setup-uv@setup-uv/v1
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Upgrade project
+        id: upgrade
+        run: uv run poe project:upgrade_ci
+
+      - name: Create Pull Request
+        if: steps.upgrade.outputs.updated == 'true'
+        uses: techcode-io/github-actions/create-pull-request@create-pull-request/v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: ${{ steps.upgrade.outputs.commit_message }}
+          branch: ${{ steps.upgrade.outputs.branch }}
+          delete-branch: true
+          signoff: true
+          title: ${{ steps.upgrade.outputs.title }}
+          body: ${{ steps.upgrade.outputs.body }}
+          labels: |
+            type=dependencies
+          assignees: ${{ github.repository_owner }}

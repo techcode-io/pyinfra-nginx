@@ -1,8 +1,14 @@
+from pyinfra_nginx import DEFAULT_VERSION
 from tests.e2e.conftest import podman_exec, run_pyinfra
 
 
 def assert_podman_exec(container: str, command: str, expected: int = 0) -> None:
     assert podman_exec(container, command).returncode == expected
+
+
+def assert_nginx_version(container: str, version: str) -> None:
+    result = podman_exec(container, "nginx -v 2>&1")
+    assert f"nginx/{version}" in result.stdout, result.stdout + result.stderr
 
 
 def test_install_then_uninstall(systemd_container: str) -> None:
@@ -28,6 +34,11 @@ def test_install_then_uninstall(systemd_container: str) -> None:
     )
     assert_podman_exec(systemd_container, "test -f /etc/ssl/certs/default.crt")
     assert_podman_exec(systemd_container, "nginx -t")
+    assert_nginx_version(systemd_container, DEFAULT_VERSION)
+    assert_podman_exec(
+        systemd_container,
+        f"grep -q 'Pin: version {DEFAULT_VERSION}-\\*' /etc/apt/preferences.d/nginx",
+    )
     assert (
         podman_exec(systemd_container, "systemctl is-enabled nginx").stdout.strip()
         == "enabled"
@@ -50,6 +61,8 @@ def test_install_then_uninstall(systemd_container: str) -> None:
         reinstall_result.stdout + reinstall_result.stderr
     )
     assert "Reload nginx after enabling vhost: catch-all" not in reinstall_result.stdout
+    # The installed version already matches, so the NginxVersion fact gate skips the install.
+    assert "Install nginx server" not in reinstall_result.stdout
 
     uninstall_result = run_pyinfra(systemd_container, "tasks_uninstall.py")
     assert uninstall_result.returncode == 0, (
@@ -57,6 +70,9 @@ def test_install_then_uninstall(systemd_container: str) -> None:
     )
 
     assert_podman_exec(systemd_container, "test -f /etc/nginx/nginx.conf", expected=1)
+    assert_podman_exec(
+        systemd_container, "test -f /etc/apt/preferences.d/nginx", expected=1
+    )
     assert_podman_exec(
         systemd_container, "test -f /etc/nginx/conf.d/http.conf", expected=1
     )
@@ -74,6 +90,47 @@ def test_install_then_uninstall(systemd_container: str) -> None:
     )
     assert_podman_exec(
         systemd_container, "test -f /etc/nginx/sites-available/catch-all.conf"
+    )
+
+
+def test_install_changes_version(systemd_container: str) -> None:
+    previous_result = run_pyinfra(
+        systemd_container, "tasks_install_previous_version.py"
+    )
+    assert previous_result.returncode == 0, (
+        previous_result.stdout + previous_result.stderr
+    )
+    assert_nginx_version(systemd_container, "1.30.8")
+
+    # The apt pin keeps a plain upgrade from drifting away from the requested version.
+    assert_podman_exec(
+        systemd_container,
+        "DEBIAN_FRONTEND=noninteractive apt-get -y upgrade",
+    )
+    assert_nginx_version(systemd_container, "1.30.8")
+
+    upgrade_result = run_pyinfra(systemd_container, "tasks_install.py")
+    assert upgrade_result.returncode == 0, upgrade_result.stdout + upgrade_result.stderr
+    assert "Install nginx server" in upgrade_result.stdout
+    assert_nginx_version(systemd_container, DEFAULT_VERSION)
+    assert_podman_exec(systemd_container, "nginx -t")
+    assert (
+        podman_exec(systemd_container, "systemctl is-active nginx").stdout.strip()
+        == "active"
+    )
+
+    # Going back to an older version is a downgrade, which apt refuses without being told to.
+    downgrade_result = run_pyinfra(
+        systemd_container, "tasks_install_previous_version.py"
+    )
+    assert downgrade_result.returncode == 0, (
+        downgrade_result.stdout + downgrade_result.stderr
+    )
+    assert_nginx_version(systemd_container, "1.30.8")
+
+    uninstall_result = run_pyinfra(systemd_container, "tasks_uninstall.py")
+    assert uninstall_result.returncode == 0, (
+        uninstall_result.stdout + uninstall_result.stderr
     )
 
 
