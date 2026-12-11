@@ -40,8 +40,9 @@
   a tuned base configuration (async I/O thread pool, gzip, DDoS-defense buffer/timeout tuning,
   open file cache, JSON access logs), bootstraps a self-signed default certificate, and enables a
   catch-all default vhost that drops any request without a matching `server_name`.
-- Always tracks the latest `nginx.org` release for the target Debian codename — no version pin to
-  maintain.
+- Installs a pinned nginx version (`version`, defaulting to a recent `nginx.org` stable release),
+  held in place with an apt pin, and skips the install when the installed version already matches,
+  using pyinfra facts.
 - `add_vhost()` / `remove_vhost()`: render any Jinja2 vhost template you own into
   `sites-available/`, symlink it into `sites-enabled/`, and reload nginx only when something
   actually changed. No opinionated vhost builder is bundled — see
@@ -70,7 +71,8 @@
   them.
 - `install()` imports the `nginx.org` GPG signing key, adds its apt repository for the target's
   Debian codename (auto-detected from `/etc/os-release` — not configurable),
-  installs `nginx` (always the latest release — no version pin), renders
+  pins and installs the requested `nginx` version (skipped when the `NginxVersion` fact already
+  matches; changing it upgrades or downgrades nginx and restarts the service), renders
   `/etc/nginx/nginx.conf` and `/etc/nginx/conf.d/http.conf` from bundled Jinja2 templates using the
   tunable parameters below, uploads the Cloudflare real-ip include (always) and the Cloudflare
   IP allowlist (only if `cloudflare_ip_allowlist=True` — off by default), bootstraps a 10-year
@@ -78,8 +80,8 @@
   catch-all default vhost (via `add_vhost()`, so it behaves exactly like any vhost you add
   yourself) that returns `444` for any request without a matching `server_name`, and cleans up the
   Debian-packaged default layout.
-- `uninstall()` stops and disables the service, then removes the package, apt repository, signing
-  key, and the base configuration this library wrote — but it never removes
+- `uninstall()` stops and disables the service, then removes the package, apt repository and pin,
+  signing key, and the base configuration this library wrote — but it never removes
   `/etc/nginx/sites-available`, `/etc/nginx/sites-enabled`, or any vhost you added (including the
   catch-all one): that state isn't this library's to destroy, and you may still want it around to
   reinstall later.
@@ -156,6 +158,7 @@ remove_vhost("example.com")
 from pyinfra_nginx import install
 
 install(
+    version="1.30.9",
     worker_connections=2048,
     client_max_body_size="64m",
     gzip=True,
@@ -165,6 +168,7 @@ install(
 
 | Function   | Parameter                      | Default      | Description                                                          |
 |------------|---------------------------------|--------------|------------------------------------------------------------------------|
+| `install`  | `version`                       | `1.30.9`     | nginx version to install from the `nginx.org` stable repository         |
 | `install`  | `worker_connections`            | `1024`       | Max connections per worker (`events { worker_connections }`)           |
 | `install`  | `worker_rlimit_nofile`          | `65535`      | Worker file descriptor limit                                           |
 | `install`  | `thread_pool_max_queue`         | `65536`      | Max queued jobs for the async I/O `reactor` thread pool                |

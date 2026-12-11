@@ -44,11 +44,17 @@ Source lives under `src/pyinfra_nginx/` (src layout, `uv_build` backend):
   vhost, and keeping them in one file avoids an import-ordering dance for a two-function-pair
   addition that doesn't warrant its own module.
   - **`install()`/`uninstall()`**: unlike `pyinfra-alertmanager`/`pyinfra-node-exporter` (which
-    download a pinned binary release), nginx is installed from the official `nginx.org` apt
-    repository via `apt.packages(latest=True)` — **there is no version pin and no
-    `DEFAULT_VERSION`, by design**: this matches how the `nginx.org` repo is normally consumed, and
-    means there's also no Dependabot++ version-bump workflow in this repo (unlike its siblings) —
-    nothing to bump. `install()` imports the nginx.org GPG signing key, adds the apt repo for the
+    download a binary release), nginx is installed from the official `nginx.org` apt repository,
+    but pinned like `pyinfra-victoria-metrics`: `install(version=DEFAULT_VERSION)` takes the
+    upstream version (`1.30.9`, as `nginx -v` reports it, not the Debian `1.30.9-1~trixie` string),
+    writes an apt pin (`/etc/apt/preferences.d/nginx`, `Pin: version <version>-*`, priority 1001 so
+    a host-side `apt upgrade` can't drift it), and only runs `apt.packages(["nginx=<version>-*"],
+    allow_downgrades=True)` when the `NginxVersion` fact differs — apt's own idempotency can't be
+    used because the glob never equals the installed version string. A version change also forces
+    the service restart. `DEFAULT_VERSION` is bumped by the Dependabot++ workflow
+    (`uv run poe project:upgrade`, `scripts/project.py`), which reads the latest version from the
+    nginx.org stable repo's `trixie` `Packages` index rather than upstream git tags (only packaged
+    versions are installable). `install()` imports the nginx.org GPG signing key, adds the apt repo for the
     target's Debian codename — always auto-detected from `/etc/os-release`'s `VERSION_CODENAME`
     via pyinfra's `LinuxDistribution` fact, **not a caller-facing parameter** (see Testing below) —
     installs the package, renders `nginx.conf`/`http.conf` from bundled Jinja templates with the
@@ -96,9 +102,8 @@ Source lives under `src/pyinfra_nginx/` (src layout, `uv_build` backend):
       this package exists to fix, so `install()` doesn't get to skip it either.
 - **`facts.py`** — `NginxVersion`, a pyinfra `FactBase` that runs `nginx -v` and parses the
   installed version, gated by `requires_command` so it returns `None` cleanly when nginx isn't
-  present yet. It is **not** used to gate `install()`'s idempotency — apt already handles that for
-  the package itself — it exists purely for introspection/tests, matching the sibling convention
-  of always shipping a `*Version` fact for the managed thing.
+  present yet. `install()` uses it to skip the package install when the requested version is
+  already installed (see above).
 - **`templates/`** — `nginx.conf.j2` and `http.conf.j2` are real Jinja templates (parameterized
   performance/security knobs). `allowed-traffic.include.j2` (a `geo` map defining
   `$is_cloudflare_allowed`) and `cloudflare-real-ip.include.j2` (`set_real_ip_from` lines) both
@@ -226,9 +231,8 @@ it before changing these workflows or `scripts/release.py` (keep the two scripts
 - README/`.github/` scaffolding (badges, section layout, issue/PR templates, `dependabot.yml`,
   `labels.yml`, the CI shape) is deliberately copied from sibling `techcode-io` repos
   (`pyinfra-alertmanager`, `pyinfra-node-exporter`) — check those before inventing new structure or
-  wording. Two things are intentionally *not* copied here: `scripts/project.py` and
-  `.github/workflows/dependabot-plus-plus.yml` (both exist solely to bump a pinned upstream
-  version, which this repo doesn't have).
+  wording. `scripts/project.py` and `.github/workflows/dependabot-plus-plus.yml` are adapted from
+  `pyinfra-victoria-metrics` (keep them diffable).
 - Third-party GitHub Actions are referenced through the `techcode-io/github-actions` proxies
   (e.g. `techcode-io/github-actions/setup-uv@setup-uv/v1`), never directly.
 - Commit titles must satisfy `.gitlint`: `type: subject` where type is one of

@@ -20,6 +20,8 @@ from pyinfra.facts.hardware import Cpus
 from pyinfra.facts.server import LinuxDistribution
 from pyinfra.operations import apt, files, server, systemd
 
+from pyinfra_nginx.facts import NginxVersion
+
 KEYRING_PATH: Final[str] = "/usr/share/keyrings/nginx-archive-keyring.gpg"
 DOWNLOAD_KEY_PATH: Final[str] = "/tmp/nginx_signing.key"
 APT_SOURCE_PATH: Final[str] = "/etc/apt/sources.list.d/nginx.sources"
@@ -27,6 +29,9 @@ APT_SOURCE_PATH: Final[str] = "/etc/apt/sources.list.d/nginx.sources"
 # install() removes it if present so a host managed by an older version of this package doesn't
 # end up with the nginx.org repo listed twice under apt.
 LEGACY_APT_SOURCE_PATH: Final[str] = "/etc/apt/sources.list.d/nginx.list"
+# apt pin holding the nginx package at the requested version, so a plain `apt upgrade` on the host
+# doesn't drift it away from what install() was asked for (and get downgraded on the next deploy).
+APT_PREFERENCES_PATH: Final[str] = "/etc/apt/preferences.d/nginx"
 NGINX_CONF_PATH: Final[str] = "/etc/nginx/nginx.conf"
 CONF_D_DIR: Final[str] = "/etc/nginx/conf.d"
 HTTP_CONF_PATH: Final[str] = f"{CONF_D_DIR}/http.conf"
@@ -69,6 +74,9 @@ CLOUDFLARE_IPV6_RANGES: Final[tuple[str, ...]] = (
     "2c0f:f248::/32",
 )
 
+# Upstream nginx version (as reported by `nginx -v`), installed from the nginx.org stable repo;
+# bumped by the Dependabot++ workflow (`uv run poe project:upgrade`).
+DEFAULT_VERSION: Final[str] = "1.30.9"
 DEFAULT_WORKER_CONNECTIONS: Final[int] = 1024
 DEFAULT_WORKER_RLIMIT_NOFILE: Final[int] = 65535
 DEFAULT_THREAD_POOL_MAX_QUEUE: Final[int] = 65536
@@ -214,6 +222,7 @@ def remove_vhost(name: str) -> None:
 
 @deploy("Install nginx")
 def install(
+    version: str = DEFAULT_VERSION,
     worker_connections: int = DEFAULT_WORKER_CONNECTIONS,
     worker_rlimit_nofile: int = DEFAULT_WORKER_RLIMIT_NOFILE,
     thread_pool_max_queue: int = DEFAULT_THREAD_POOL_MAX_QUEUE,
@@ -292,12 +301,25 @@ def install(
         debian_codename=debian_codename,
     )
 
-    apt.packages(
-        name="Install nginx server",
-        update=True,
-        latest=True,
-        packages=["nginx"],
+    files.template(
+        name="Pin nginx version",
+        src=str(_TEMPLATES / "nginx.pref.j2"),
+        dest=APT_PREFERENCES_PATH,
+        version=version,
     )
+
+    # Gate on the installed version, like the binary-release siblings: apt's own idempotency can't
+    # be used here, since the requested version is a glob (`<version>-*`, so the caller doesn't
+    # have to know the nginx.org package revision/codename suffix) that never equals the installed
+    # Debian version string.
+    binary_changed = host.get_fact(NginxVersion) != version
+    if binary_changed:
+        apt.packages(
+            name="Install nginx server",
+            update=True,
+            allow_downgrades=True,
+            packages=[f"nginx={version}-*"],
+        )
 
     nginx_conf = files.template(
         name="Set main nginx configuration",
@@ -409,7 +431,7 @@ def install(
         name="Restart and enable the nginx service",
         service="nginx.service",
         running=True,
-        restarted=nginx_conf.will_change or http_conf.will_change,
+        restarted=binary_changed or nginx_conf.will_change or http_conf.will_change,
         enabled=True,
     )
 
@@ -442,6 +464,9 @@ def uninstall():
     )
 
     files.file(name="Remove nginx repository", path=APT_SOURCE_PATH, present=False)
+    files.file(
+        name="Remove nginx version pin", path=APT_PREFERENCES_PATH, present=False
+    )
     files.file(
         name="Remove legacy nginx repository (pre-DEB822 upgrade path)",
         path=LEGACY_APT_SOURCE_PATH,

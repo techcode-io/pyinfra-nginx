@@ -26,6 +26,7 @@ You need [Python](https://www.python.org/downloads/) 3.12 or newer and
 | Lint | `uv run poe lint` | Lints the project code with `ruff`. |
 | Format | `uv run poe fmt` | Formats the project code with `ruff`. |
 | Test | `uv run poe test` | Runs the test suite with `pytest`, deploying against a real systemd container through Podman. |
+| Upgrade | `uv run poe project:upgrade` | Bumps the default nginx version to the latest `nginx.org` stable release. |
 
 The end-to-end tests skip when Podman isn't installed or its machine isn't running (on macOS, run
 `podman machine start` first).
